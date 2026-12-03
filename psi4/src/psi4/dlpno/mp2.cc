@@ -249,6 +249,29 @@ double DLPNOMP2::compute_energy() {
     prep_sparsity(true, false);
     timer_off("Sparsity");
 
+    if (options_.get_bool("DLPNO_DIPOLE_ONLY")) {
+        double e_scf = reference_wavefunction_->energy();
+        double e_dipole_only_total = e_scf + de_dipole_;
+
+        set_scalar_variable("CURRENT CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("CURRENT ENERGY", e_dipole_only_total);
+        set_scalar_variable("DLPNO DIPOLE ENERGY", de_dipole_);
+        // Satisfy the driver's post-processing (run_dlpnomp2), which unconditionally
+        // reads these back out - not a real MP2 answer, just the dipole-only placeholder.
+        set_scalar_variable("MP2 CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("MP2 TOTAL ENERGY", e_dipole_only_total);
+        set_scalar_variable("SCS-MP2 CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("SCS-MP2 TOTAL ENERGY", e_dipole_only_total);
+
+        outfile->Printf("  \n");
+        outfile->Printf("  ==> DLPNO_DIPOLE_ONLY requested - stopping after dipole-pair screening <==\n\n");
+        outfile->Printf("    Dipole Pair Correction:        %16.12f \n", de_dipole_);
+        outfile->Printf("\n\n  @Total DLPNO Dipole-Only Energy: %16.12f \n", e_dipole_only_total);
+
+        timer_off("DLPNO-MP2");
+        return e_dipole_only_total;
+    }
+
     timer_on("DF Ints");
     print_integral_sparsity();
     compute_metric();

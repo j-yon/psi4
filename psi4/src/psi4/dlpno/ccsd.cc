@@ -543,6 +543,7 @@ std::vector<double> DLPNOCCSD::compute_pair_energies() {
 
             n_pno_.resize(n_lmo_pairs);
             occ_pno_.resize(n_lmo_pairs);
+            pno_occ_numbers_.resize(n_lmo_pairs);
             trace_pno_.resize(n_lmo_pairs);
             e_ratio_pno_.resize(n_lmo_pairs);
             de_pno_.resize(n_lmo_pairs);
@@ -717,6 +718,7 @@ std::vector<double> DLPNOCCSD::compute_pair_energies() {
                 e_pno_[ij] = e_pno_ij;
                 n_pno_[ij] = X_pno_ij->ncol();
                 occ_pno_[ij] = pno_occ.get(n_pno_[ij] - 1);
+                pno_occ_numbers_[ij] = std::make_shared<Vector>(pno_occ);
                 trace_pno_[ij] = occ_pno / occ_total;
                 e_ratio_pno_[ij] = e_ij_trunc / e_ij_initial;
                 de_pno_[ij] = de_pno_ij;
@@ -730,6 +732,7 @@ std::vector<double> DLPNOCCSD::compute_pair_energies() {
                     e_pno_[ji] = e_pno_[ij];
                     n_pno_[ji] = n_pno_[ij];
                     occ_pno_[ji] = occ_pno_[ij];
+                    pno_occ_numbers_[ji] = pno_occ_numbers_[ij];
                     trace_pno_[ji] = trace_pno_[ij];
                     e_ratio_pno_[ji] = e_ratio_pno_[ij];
                     de_pno_[ji] = de_pno_ij;
@@ -1128,6 +1131,7 @@ void DLPNOCCSD::recompute_pnos() {
         e_pno_[ij] = e_pno_ij;
         n_pno_[ij] = X_pno_ij->ncol();
         occ_pno_[ij] = pno_occ.get(n_pno_[ij] - 1);
+        pno_occ_numbers_[ij] = std::make_shared<Vector>(pno_occ);
         trace_pno_[ij] = occ_pno / occ_total;
         e_ratio_pno_[ij] = e_pno / e_ij_total;
         de_pno_[ij] += de_pno_ij;
@@ -1141,6 +1145,7 @@ void DLPNOCCSD::recompute_pnos() {
             e_pno_[ji] = e_pno_[ij];
             n_pno_[ji] = n_pno_[ij];
             occ_pno_[ji] = occ_pno_[ij];
+            pno_occ_numbers_[ji] = pno_occ_numbers_[ij];
             trace_pno_[ji] = trace_pno_[ij];
             e_ratio_pno_[ji] = e_ratio_pno_[ij];
             de_pno_[ji] += de_pno_ij;
@@ -2642,6 +2647,7 @@ void DLPNOCCSD::lccsd_iterations() {
     // => Initialize Singles Residuals and Amplitudes <= //
 
     T_ia_.resize(naocc);
+    e_lccsd_pairs_.assign(n_lmo_pairs, 0.0);
 
 #pragma omp parallel for
     for (int i = 0; i < naocc; ++i) {
@@ -2821,6 +2827,7 @@ void DLPNOCCSD::lccsd_iterations() {
 
             double e_ij = tau->vector_dot(L_iajb_[ij]);
 
+            e_lccsd_pairs_[ij] = e_ij;
             e_curr += e_ij;
             if (i_j_to_ij_strong_[i][j] == -1) e_weak += e_ij;
         }
@@ -2845,6 +2852,19 @@ void DLPNOCCSD::lccsd_iterations() {
 
     e_lccsd_ = e_curr - e_weak;
     de_weak_ = e_weak;
+
+    if (options_.get_int("PRINT") >= 2) {
+        outfile->Printf("\n    Converged per-pair LCCSD correlation energy (i, j)\n");
+        outfile->Printf("    %6s %6s %6s %12s %20s\n", "ij", "i", "j", "pair", "e_ij (Eh)");
+        outfile->Printf("    %s\n", std::string(50, '-').c_str());
+        for (int ij = 0; ij < n_lmo_pairs; ++ij) {
+            auto & [ i, j ] = ij_to_i_j_[ij];
+            if (i > j) continue;
+            std::string pair_type = (i_j_to_ij_strong_[i][j] != -1) ? "strong" : "weak";
+            outfile->Printf("    %6d %6d %6d %12s %20.14f\n", ij, i, j, pair_type.c_str(), e_lccsd_pairs_[ij]);
+        }
+        outfile->Printf("  \n");
+    }
 }
 
 double DLPNOCCSD::compute_energy() {
@@ -2879,6 +2899,30 @@ double DLPNOCCSD::compute_energy() {
     timer_on("Sparsity");
     prep_sparsity(true, false);
     timer_off("Sparsity");
+
+    if (options_.get_bool("DLPNO_DIPOLE_ONLY")) {
+        double e_scf = reference_wavefunction_->energy();
+        double e_dipole_only_total = e_scf + de_dipole_;
+
+        set_scalar_variable("CURRENT CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("CURRENT ENERGY", e_dipole_only_total);
+        set_scalar_variable("DLPNO DIPOLE ENERGY", de_dipole_);
+        // Satisfy the driver's post-processing, which unconditionally reads these back
+        // out for both 'dlpno-ccsd' and 'dlpno-ccsd(t)' - not a real CCSD/CCSD(T) answer,
+        // just the dipole-only placeholder, same as CURRENT ENERGY above.
+        set_scalar_variable("CCSD CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("CCSD TOTAL ENERGY", e_dipole_only_total);
+        set_scalar_variable("CCSD(T) CORRELATION ENERGY", de_dipole_);
+        set_scalar_variable("CCSD(T) TOTAL ENERGY", e_dipole_only_total);
+
+        outfile->Printf("  \n");
+        outfile->Printf("  ==> DLPNO_DIPOLE_ONLY requested - stopping after dipole-pair screening <==\n\n");
+        outfile->Printf("    Dipole Pair Correction:        %16.12f \n", de_dipole_);
+        outfile->Printf("\n\n  @Total DLPNO Dipole-Only Energy: %16.12f \n", e_dipole_only_total);
+
+        timer_off("DLPNO-CCSD");
+        return e_dipole_only_total;
+    }
 
     timer_on("Crude DF Ints");
     compute_qia();
@@ -2942,6 +2986,7 @@ double DLPNOCCSD::compute_energy() {
     timer_off("Sparsity");
 
     std::vector<int> n_pno_lmp2_snapshot = n_pno_;  // per-pair PNO count from LMP2 stage, before CCSD-level PNOs overwrite n_pno_
+    std::vector<SharedVector> pno_occ_lmp2_snapshot = pno_occ_numbers_;  // per-pair PNO occupation numbers from LMP2 stage
     recompute_pnos();
 
     if (options_.get_int("PRINT") >= 2) {
@@ -2955,6 +3000,15 @@ double DLPNOCCSD::compute_energy() {
             std::string pair_type = (i_j_to_ij_strong_[i][j] != -1) ? "strong" : "weak";
             outfile->Printf("    %6d %6d %6d %12d %12d %8s\n", ij, i, j, n_pno_lmp2_snapshot[ij], n_pno_[ij],
                             pair_type.c_str());
+            outfile->Printf("      occ numbers (MP2) :");
+            for (int a = 0; a < pno_occ_lmp2_snapshot[ij]->dim(); ++a) {
+                outfile->Printf(" %9.3e", pno_occ_lmp2_snapshot[ij]->get(a));
+            }
+            outfile->Printf("\n      occ numbers (CCSD):");
+            for (int a = 0; a < pno_occ_numbers_[ij]->dim(); ++a) {
+                outfile->Printf(" %9.3e", pno_occ_numbers_[ij]->get(a));
+            }
+            outfile->Printf("\n");
         }
         outfile->Printf("  \n");
     }

@@ -1384,6 +1384,14 @@ double DLPNOCCSD_T::compute_energy() {
     // Run DLPNO-CCSD
     double e_dlpno_ccsd = DLPNOCCSD::compute_energy();
 
+    if (options_.get_bool("DLPNO_DIPOLE_ONLY")) {
+        // DLPNOCCSD::compute_energy() already stopped early and set CURRENT ENERGY to the
+        // SCF + dipole-pair-correction-only value; LCCSD never ran, so the triples setup
+        // below would operate on uninitialized data. Bail out the same way.
+        timer_off("DLPNO-CCSD(T)");
+        return e_dlpno_ccsd;
+    }
+
     psio_->open(PSIF_DLPNO_TRIPLES, PSIO_OPEN_NEW);
 
     // Clear CCSD integrals

@@ -772,7 +772,9 @@ void DLPNO::prep_sparsity(bool initial, bool final) {
                     ij_to_i_j_.push_back(std::make_pair(i, j));
                     ij++;
                 } else {
-                    de_dipole_ += dipole_pair_e_->get(i, j);
+                    // The -4 dipole estimate includes both (i,j) and (j,i). This loop visits both,
+                    // so add half per ordered pair.
+                    de_dipole_ += 0.5 * dipole_pair_e_->get(i, j);
                     i_j_to_ij_[i].push_back(-1);
                 }
             }
@@ -1378,6 +1380,7 @@ void DLPNO::pno_transform() {
     e_pno_.resize(n_lmo_pairs);    // PNO orbital energies
 
     n_pno_.resize(n_lmo_pairs);   // number of pnos
+    pno_occ_numbers_.resize(n_lmo_pairs);  // full list of retained PNO occupation numbers
     de_pno_.resize(n_lmo_pairs);  // PNO truncation error
     de_pno_os_.resize(n_lmo_pairs);  // opposite-spin contributions to de_pno_
     de_pno_ss_.resize(n_lmo_pairs);  // same-spin contributions to de_pno_
@@ -1518,6 +1521,7 @@ void DLPNO::pno_transform() {
         X_pno_[ij] = X_pno_ij;
         e_pno_[ij] = e_pno_ij;
         n_pno_[ij] = X_pno_ij->ncol();
+        pno_occ_numbers_[ij] = std::make_shared<Vector>(pno_occ);
         de_pno_[ij] = de_pno_ij;
         de_pno_os_[ij] = de_pno_ij_os;
         de_pno_ss_[ij] = de_pno_ij_ss;
@@ -1529,6 +1533,7 @@ void DLPNO::pno_transform() {
             X_pno_[ji] = X_pno_[ij];
             e_pno_[ji] = e_pno_[ij];
             n_pno_[ji] = n_pno_[ij];
+            pno_occ_numbers_[ji] = pno_occ_numbers_[ij];
             de_pno_[ji] = de_pno_ij;
             de_pno_os_[ji] = de_pno_ij_os;
             de_pno_ss_[ji] = de_pno_ij_os;
@@ -1562,6 +1567,11 @@ void DLPNO::pno_transform() {
             auto [i, j] = ij_to_i_j_[ij];
             if (i > j) continue;
             outfile->Printf("    %6d %6d %6d %10d\n", ij, i, j, n_pno_[ij]);
+            outfile->Printf("      occ numbers:");
+            for (int a = 0; a < pno_occ_numbers_[ij]->dim(); ++a) {
+                outfile->Printf(" %9.3e", pno_occ_numbers_[ij]->get(a));
+            }
+            outfile->Printf("\n");
         }
         outfile->Printf("  \n");
     }

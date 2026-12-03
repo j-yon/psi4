@@ -139,11 +139,13 @@ class DLPNO : public Wavefunction {
     std::vector<SharedVector> e_pno_;   ///< PNO orbital energies
     std::vector<int> n_pno_;       ///< number of pnos
     std::vector<double> occ_pno_;       ///< lowest PNO occupation number per PNO
+    std::vector<SharedVector> pno_occ_numbers_; ///< full list of (retained) PNO occupation numbers per LMO pair
     std::vector<double> trace_pno_;     ///< total trace(Dij) recovered per PNO
     std::vector<double> e_ratio_pno_;   ///< percentage of correlation energy recovered by PNOs
     std::vector<double> de_pno_;   ///< PNO truncation energy error
     std::vector<double> de_pno_os_;   ///< opposite-spin contributions to de_pno_
     std::vector<double> de_pno_ss_;   ///< same-spin contributions to de_pno_
+    std::vector<double> e_lccsd_pairs_;   ///< converged per-pair LCCSD correlation energy (post-iteration)
 
     /// pre-screening energies
     double de_dipole_; ///< energy correction for distant (LMO, LMO) pairs

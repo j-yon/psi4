@@ -2665,6 +2665,13 @@ int read_options(const std::string &name, Options &options, bool suppress_printi
         /*- Perform automatic memory checks to toggle between core and disk? 
             (NOT recommended to change this for average user). -*/
         options.add_bool("DLPNO_TOGGLE_MEMORY", true);
+        /*- Stop immediately after the initial LMO-pair dipole screening step (prep_sparsity +
+            compute_dipole_ints), skipping DF integral formation, LMP2, SC-LMP2, LCCSD, and
+            triples entirely. CURRENT ENERGY is set to SCF + the dipole-pair correction only.
+            Useful for cheaply extracting just the dipole-pair correction term (e.g. to swap
+            it into an otherwise-complete calculation from a different build) without paying
+            for the full correlated calculation. -*/
+        options.add_bool("DLPNO_DIPOLE_ONLY", false);
         /*- Export localized molecular orbitals (LMOs) to Gaussian cube files (LMO_N.cube), indexed
             identically to the LMO indices reported in the PNO-per-pair diagnostic tables !expert -*/
         options.add_bool("DLPNO_LMO_CUBEPROP", false);
